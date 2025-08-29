@@ -1,0 +1,389 @@
+#include <cstdio>
+#include "main.h"
+#include "pros/abstract_motor.hpp"
+#include "pros/distance.hpp"
+#include "pros/motor_group.hpp"
+#include "pros/rtos.hpp"
+#include "subsystems.hpp"
+
+/////
+// For installation, upgrading, documentations, and tutorials, check out our website!
+// https://ez-robotics.github.io/EZ-Template/
+/////
+
+// These are out of 127
+const int DRIVE_SPEED = 110;
+const int TURN_SPEED = 90;
+const int SWING_SPEED = 110;
+
+
+//Initialization
+
+pros::MotorGroup lifter({6, -7});
+pros::Motor intaker(4, pros::MotorGearset::blue);
+pros::adi::DigitalOut wedge ('A');
+pros::Rotation lifterRot(14); 
+pros::MotorGroup drivetrain({-1,-2,-3,8,9,10}, pros::MotorGearset::blue);
+pros::Distance distance_sensor(5);
+
+const int numStates2 = 3;
+int states2[numStates2] = {17182, 12313, 9333}; 
+int currState2 = 0;
+int startTime;
+int totalTime;  
+int distancevalue; 
+int r = 1;
+
+void nextState2() {
+  currState2 += 1; 
+  if (currState2 == numStates2) {
+    currState2 = 0;
+  }
+}
+void prevState2() {
+  currState2 -= 1;
+  if (currState2 == -1) {
+    currState2 = 0;
+  }
+}
+
+
+void moveLift2() {
+		double kp = -8.25; 
+		double error; 
+		double velocity; 
+		while (true) {
+			if (states2[currState2] > lifterRot.get_position() - 10 && states2[currState2] < lifterRot.get_position() + 10) {
+				lifter.brake();
+			} else if (!(states2[currState2] > lifterRot.get_position() - 10 && states2[currState2] < lifterRot.get_position() + 10)) {
+				while (!(states2[currState2] > lifterRot.get_position() - 10 && states2[currState2] < lifterRot.get_position() + 10)) {
+					error = states2[currState2] - lifterRot.get_position();
+					velocity = kp*error;
+					lifter.move_voltage(velocity);	
+				}
+				
+			}
+			pros::delay(10); 
+		}
+		pros::delay(10);
+	}
+
+///
+// Constants
+///
+void default_constants() {
+  // P, I, D, and Start I
+  chassis.pid_drive_constants_set(20.0, 0.0, 100.0);         // Fwd/rev constants, used for odom and non odom motions
+  chassis.pid_heading_constants_set(11.0, 0.0, 20.0);        // Holds the robot straight while going forward without odom
+  chassis.pid_turn_constants_set(2.5, 0.05, 20.0, 15.0);     // Turn in place constants
+  chassis.pid_swing_constants_set(6.0, 0.0, 65.0);           // Swing constants
+  chassis.pid_odom_angular_constants_set(6.5, 0.0, 52.5);    // Angular control for odom motions
+  chassis.pid_odom_boomerang_constants_set(5.8, 0.0, 32.5);  // Angular control for boomerang motions
+
+  // Exit conditions
+  chassis.pid_turn_exit_condition_set(90_ms, 3_deg, 250_ms, 7_deg, 500_ms, 500_ms);
+  chassis.pid_swing_exit_condition_set(90_ms, 3_deg, 250_ms, 7_deg, 500_ms, 500_ms);
+  chassis.pid_drive_exit_condition_set(90_ms, 1_in, 250_ms, 3_in, 500_ms, 500_ms);
+  chassis.pid_odom_turn_exit_condition_set(90_ms, 3_deg, 250_ms, 7_deg, 500_ms, 750_ms);
+  chassis.pid_odom_drive_exit_condition_set(90_ms, 1_in, 250_ms, 3_in, 500_ms, 750_ms);
+  chassis.pid_turn_chain_constant_set(3_deg);
+  chassis.pid_swing_chain_constant_set(5_deg);
+  chassis.pid_drive_chain_constant_set(3_in);
+
+  // Slew constants
+  chassis.slew_turn_constants_set(3_deg, 70);
+  chassis.slew_drive_constants_set(3_in, 70);
+  chassis.slew_swing_constants_set(3_in, 80);
+
+  // The amount that turns are prioritized over driving in odom motions
+  // - if you have tracking wheels, you can run this higher.  1.0 is the max
+  chassis.odom_turn_bias_set(0.9);
+
+  chassis.odom_look_ahead_set(7_in);           // This is how far ahead in the path the robot looks at
+  chassis.odom_boomerang_distance_set(16_in);  // This sets the maximum distance away from target that the carrot point can be
+  chassis.odom_boomerang_dlead_set(0.625);     // This handles how aggressive the end of boomerang motions are
+
+  chassis.pid_angle_behavior_set(ez::shortest);  // Changes the default behavior for turning, this defaults it to the shortest path there
+}
+
+void skills() { 
+  r = 1; 
+  lifter.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+  pros::Task liftTask(moveLift2);
+  
+  chassis.pid_drive_set(18_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(270_deg * r, TURN_SPEED);
+  wedge.set_value(true);
+  intakermove(-127);
+  chassis.pid_drive_set(6_in , DRIVE_SPEED, true);
+  pros::delay(1000);
+  chassis.pid_drive_set(-12_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(15_in , DRIVE_SPEED, true);
+  nextState2();
+  nextState2();
+  intaker.move(127);
+  chassis.pid_drive_set(-9_in , DRIVE_SPEED, true);
+  nextState2();
+  chassis.pid_turn_set(120_deg * r, TURN_SPEED);
+  intaker.move(127)
+  chassis.pid_drive_set(12_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(180_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(24_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(45_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(8_in , DRIVE_SPEED, true);
+  intaker.move(127);
+  chassis.pid_drive_set(-24_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(270_deg * r, TURN_SPEED);
+  wedge.set_value(true);
+  intakermove(-127);
+  chassis.pid_drive_set(6_in , DRIVE_SPEED, true);
+  pros::delay(1000);
+  chassis.pid_drive_set(-12_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(15_in , DRIVE_SPEED, true);
+  nextState2();
+  nextState2();
+  intaker.move(127);
+  chassis.pid_drive_set(-9_in , DRIVE_SPEED, true);
+  nextState2();
+  chassis.pid_turn_set(60_deg * r, TURN_SPEED);
+  intaker.move(-127); 
+  chassis.pid_drive_set(46_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(0_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(24_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(45_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(18_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  wedge.set_value(true);
+  intakermove(-127);
+  chassis.pid_drive_set(6_in , DRIVE_SPEED, true);
+  pros::delay(1000);
+  chassis.pid_drive_set(-12_in , DRIVE_SPEED, true);
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  chassis.pid_drive_set(15_in , DRIVE_SPEED, true);
+  nextState2();
+  nextState2();
+  intaker.move(127);
+  liftTask.remove();
+}
+
+
+void blue_right() {
+  r = 1; //multipiler which allows us to save time on flipped routes
+  /*my multiplying all the turns by r, we can easily flip programs that are virtually the same,
+  just on different sides*/
+  lifter.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+  pros::Task liftTask2(moveLift2);//initialization of lift task
+  chassis.pid_drive_set(16.5_in , DRIVE_SPEED, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  chassis.pid_wait();
+  //drive and turn towards loader
+  wedge.set_value(true);
+  pros::delay(350);
+  intaker.move(-127);
+  startTime = pros::millis();//detects time at the start
+  totalTime = 2000; //total time for the loop 
+  distancevalue = distance_sensor.get_distance();
+  //distance value == current distance sensor reading
+  while(distancevalue > 80 && (pros::millis() - startTime) < totalTime) {
+    //while the distance value is less than 80 & time hasnt been exceded
+    distancevalue = distance_sensor.get_distance(); 
+    drivetrain.move(45); 
+    pros::delay(5);
+  } //loader loop:
+  /* while the distance sensor does not detect a block flow through the loader,
+  the chassis slowly drives more and more into the loader, making
+  the matchload removal more accurate*/
+  /*there is also a timeout feature (powered by the startTime/totalTime)
+  that ensures that the loop doesnt take longer than 2 seconds */
+  drivetrain.brake();
+  pros::delay(1250);
+  wedge.set_value(false);
+  chassis.pid_drive_set(-4_in, 127);
+  chassis.pid_wait();
+  intaker.brake();
+  //pull out of loader
+  nextState2();
+  nextState2();
+  //raise the lift to second state
+  chassis.pid_turn_set(270_deg * r, 60);
+  chassis.pid_wait();
+  pros::delay(750);
+  chassis.pid_drive_set(13_in, 80, true);
+  chassis.pid_wait();
+  intaker.move(127);
+  pros::delay(1500);
+  //turn, drive, and score blocks into high goal
+  intaker.brake();
+  chassis.pid_drive_set(-5_in, DRIVE_SPEED);
+  chassis.pid_wait();
+  intaker.brake();
+  prevState2();
+  prevState2();
+  //back down and lower the lift
+  chassis.pid_turn_set(210_deg * r, TURN_SPEED); 
+  chassis.pid_wait(); 
+  intaker.move(-127);
+  chassis.pid_drive_set(16.75_in, 35);
+  chassis.pid_wait();
+  //turn towards middle blocks and intake them
+  pros::delay(500); 
+  chassis.pid_turn_set(226.5_deg * r, TURN_SPEED); 
+  chassis.pid_wait();
+  pros::delay(150);
+  chassis.pid_drive_set(5.5_in, DRIVE_SPEED);
+  //turn and drive towards middle goal
+  chassis.pid_wait();
+  intaker.move_velocity(350);
+  liftTask2.remove();
+  //score blocks and end the lift task
+
+}
+void blue_left() {
+  r = -1;
+  /*since this route is the same as the other one, all we need to do is
+  flip the r value, and the route is essentially the same!*/
+  lifter.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+  pros::Task liftTask2(moveLift2);
+  chassis.pid_drive_set(-5_in, DRIVE_SPEED, true);
+  chassis.pid_drive_set(16.5_in , DRIVE_SPEED, true);
+  chassis.pid_wait();
+  chassis.pid_turn_set(90_deg * r, TURN_SPEED);
+  chassis.pid_wait();
+  wedge.set_value(true);
+  pros::delay(350);
+  intaker.move(-127);
+  startTime = pros::millis();
+  totalTime = 2000; 
+  distancevalue = distance_sensor.get_distance(); 
+  while(distancevalue > 80 && (pros::millis() - startTime) < totalTime) {
+    distancevalue = distance_sensor.get_distance(); 
+    drivetrain.move(45); 
+    pros::delay(5);
+  }
+  drivetrain.brake();
+  pros::delay(1250);
+  wedge.set_value(false);
+  chassis.pid_drive_set(-4_in, 127);
+  chassis.pid_wait();
+  intaker.brake();
+  nextState2();
+  nextState2();
+  chassis.pid_turn_set(270_deg * r, 60);
+  chassis.pid_wait();
+  pros::delay(750);
+  chassis.pid_drive_set(13_in, 80, true);
+  chassis.pid_wait();
+  intaker.move(127);
+  pros::delay(1500);
+  intaker.brake();
+  chassis.pid_drive_set(-5_in, DRIVE_SPEED);
+  chassis.pid_wait();
+  intaker.brake();
+  prevState2();
+  prevState2();
+  chassis.pid_turn_set(210_deg * r, TURN_SPEED); 
+  chassis.pid_wait(); 
+  intaker.move(-127);
+  //here, we need to make a few changes because we score on a different goal
+  chassis.pid_drive_set(13.75_in, 35);
+  chassis.pid_wait();
+  pros::delay(500); 
+  chassis.pid_turn_set(226.5_deg * r, TURN_SPEED); 
+  chassis.pid_wait();
+  // nextState2();
+  // nextState2();
+  // nextState2();
+  // nextState2();
+  liftTask2.remove();
+  pros::delay(150);
+
+  //lift code was finicky in auton, so we made it slightly different
+  double kp = -8.25; 
+  double error; 
+  double velocity; 
+  while (true) {
+    if (12313 > lifterRot.get_position() - 10 && 12313 < lifterRot.get_position() + 10) {
+      lifter.brake();
+      // intaker.move_velocity(350); 
+      break;
+    } else if (!(12313 > lifterRot.get_position() - 10 && 12313 < lifterRot.get_position() + 10)) {
+      while (!(12313 > lifterRot.get_position() - 10 && 12313 < lifterRot.get_position() + 10)) {
+        error = 12313 - lifterRot.get_position();
+        velocity = kp*error;
+        lifter.move_voltage(velocity);	
+      }
+      
+    }
+    pros::delay(10); 
+  }
+  pros::delay(10);
+  // lifter.set_brake_mode(pros::MotorBrake::hold);
+  // lifter.brake();
+  pros::delay(300);
+  chassis.pid_drive_set(5.5_in, DRIVE_SPEED);
+  chassis.pid_wait();
+  intaker.move_velocity(350); 
+}
+void measure_offsets() {
+  // Number of times to test
+  int iterations = 10;
+
+  // Our final offsets
+  double l_offset = 0.0, r_offset = 0.0, b_offset = 0.0, f_offset = 0.0;
+
+  // Reset all trackers if they exist
+  if (chassis.odom_tracker_left != nullptr) chassis.odom_tracker_left->reset();
+  if (chassis.odom_tracker_right != nullptr) chassis.odom_tracker_right->reset();
+  if (chassis.odom_tracker_back != nullptr) chassis.odom_tracker_back->reset();
+  if (chassis.odom_tracker_front != nullptr) chassis.odom_tracker_front->reset();
+  
+  for (int i = 0; i < iterations; i++) {
+    // Reset pid targets and get ready for running an auton
+    chassis.pid_targets_reset();
+    chassis.drive_imu_reset();
+    chassis.drive_sensor_reset();
+    chassis.drive_brake_set(MOTOR_BRAKE_HOLD);
+    chassis.odom_xyt_set(0_in, 0_in, 0_deg);
+    double imu_start = chassis.odom_theta_get();
+    double target = i % 2 == 0 ? 90 : 270;  // Switch the turn target every run from 270 to 90
+
+    // Turn to target at half power
+    chassis.pid_turn_set(target, 63, ez::raw);
+    chassis.pid_wait();
+    pros::delay(250);
+
+    // Calculate delta in angle
+    double t_delta = util::to_rad(fabs(util::wrap_angle(chassis.odom_theta_get() - imu_start)));
+
+    // Calculate delta in sensor values that exist
+    double l_delta = chassis.odom_tracker_left != nullptr ? chassis.odom_tracker_left->get() : 0.0;
+    double r_delta = chassis.odom_tracker_right != nullptr ? chassis.odom_tracker_right->get() : 0.0;
+    double b_delta = chassis.odom_tracker_back != nullptr ? chassis.odom_tracker_back->get() : 0.0;
+    double f_delta = chassis.odom_tracker_front != nullptr ? chassis.odom_tracker_front->get() : 0.0;
+
+    // Calculate the radius that the robot traveled
+    l_offset += l_delta / t_delta;
+    r_offset += r_delta / t_delta;
+    b_offset += b_delta / t_delta;
+    f_offset += f_delta / t_delta;
+  }
+
+  // Average all offsets
+  l_offset /= iterations;
+  r_offset /= iterations;
+  b_offset /= iterations;
+  f_offset /= iterations;
+
+  // Set new offsets to trackers that exist
+  if (chassis.odom_tracker_left != nullptr) chassis.odom_tracker_left->distance_to_center_set(l_offset);
+  if (chassis.odom_tracker_right != nullptr) chassis.odom_tracker_right->distance_to_center_set(r_offset);
+  if (chassis.odom_tracker_back != nullptr) chassis.odom_tracker_back->distance_to_center_set(b_offset);
+  if (chassis.odom_tracker_front != nullptr) chassis.odom_tracker_front->distance_to_center_set(f_offset);
+}
+
+// . . .
+// Make your own autonomous functions here!
+// . . .
